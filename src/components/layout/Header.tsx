@@ -1,60 +1,150 @@
-import { Link } from 'react-router-dom';
-import { useSocket } from '../../hooks/useSocket'; 
-import { useMobileMenu } from '../../hooks/useMobileMenu';
+import { useMemo } from "react";
+import { Link } from "react-router-dom";
+import { LogOut, Menu, Server, TerminalSquare } from "lucide-react";
+import { useSocket } from "../../hooks/useSocket";
+import { useMobileMenu } from "../../hooks/useMobileMenu";
+import { useTerminal } from "../../contexts/TerminalContext";
+import { Button, ThemeToggle } from "../ui";
+import { cn } from "../../lib/cn";
+
+function readSessionMeta(): { host?: string; username?: string } {
+  try {
+    const raw = sessionStorage.getItem("formData");
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as { host?: string; username?: string };
+    return {
+      host: parsed.host?.trim() || undefined,
+      username: parsed.username?.trim() || undefined,
+    };
+  } catch {
+    return {};
+  }
+}
 
 const Header = () => {
   const { status, disconnectSSH } = useSocket();
   const { toggleMobileMenu } = useMobileMenu();
+  const { open: terminalOpen, toggle: toggleTerminal } = useTerminal();
+  const connected = status === "connected";
+  const connecting = status === "connecting";
 
-  const handleDisconnect = () => {
-    disconnectSSH();
-  };
+  const meta = useMemo(() => readSessionMeta(), [status]);
+  const endpoint =
+    connected && meta.host
+      ? meta.username
+        ? `${meta.username}@${meta.host}`
+        : meta.host
+      : null;
 
   return (
-    <header className="bg-white shadow-md border-b border-gray-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-12">
-          <div className="flex items-center space-x-4">
-            {/* Mobile menu toggle */}
-            <button
-              onClick={toggleMobileMenu}
-              className="lg:hidden px-2 rounded-md text-gray-600 hover:text-gray-900 hover:bg-gray-100"
-            >
-              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            </button>
-            
-            <Link to="/dashboard" className="flex items-center space-x-2">
-              <div className="w-8 h-8 bg-blue-500 rounded-lg flex items-center justify-center">
-                <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
-                </svg>
+    <header className="h-14 shrink-0 z-40 border-b border-border/80 bg-surface/85 backdrop-blur-md supports-[backdrop-filter]:bg-surface/70">
+      <div className="h-full px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-3">
+        {/* Left: nav + brand */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleMobileMenu}
+            className="lg:hidden shrink-0"
+            aria-label="Open menu"
+          >
+            <Menu className="w-5 h-5" />
+          </Button>
+
+          <Link
+            to="/dashboard"
+            className="group flex items-center gap-2.5 min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+          >
+            <div className="relative w-8 h-8 rounded-xl bg-accent text-accent-fg flex items-center justify-center shrink-0 shadow-sm shadow-accent/20 transition-transform group-hover:scale-[1.03]">
+              <Server className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 leading-none">
+              <div className="text-[15px] font-semibold tracking-tight text-fg">
+                LinuxWeb
               </div>
-              <span className="text-xl font-semibold text-gray-800 ">LxW</span>
-            </Link>
-          </div>
-          
-          <div className="flex items-center space-x-4">
-            <span className={`px-3 py-1 rounded-full text-sm font-medium ${
-              status === 'connected' 
-                ? 'bg-green-100 text-green-800' 
-                : 'bg-red-100 text-red-800'
-            }`}>
-              <span className="hidden sm:inline">{status === 'connected' ? 'Connected' : 'Disconnected'}</span>
-              <span className="sm:hidden">
-                {status === 'connected' ? '🟢' : '🔴'}
-              </span>
+              <div className="mt-1 text-[11px] text-muted truncate max-w-[14rem] sm:max-w-xs">
+                {endpoint ? (
+                  <span className="font-mono tracking-tight">{endpoint}</span>
+                ) : (
+                  <span>Server control panel</span>
+                )}
+              </div>
+            </div>
+          </Link>
+        </div>
+
+        {/* Right: status + tools */}
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div
+            className={cn(
+              "inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border text-xs font-medium",
+              connected &&
+                "border-success/25 bg-success-soft/80 text-success",
+              connecting &&
+                "border-warning/25 bg-warning-soft/80 text-warning",
+              !connected &&
+                !connecting &&
+                "border-border bg-surface-2 text-muted"
+            )}
+            title={
+              connected
+                ? "SSH session active"
+                : connecting
+                  ? "Connecting…"
+                  : "Not connected"
+            }
+          >
+            <span
+              className={cn(
+                "w-1.5 h-1.5 rounded-full",
+                connected && "bg-success animate-pulse",
+                connecting && "bg-warning animate-pulse",
+                !connected && !connecting && "bg-muted"
+              )}
+            />
+            <span className="hidden sm:inline">
+              {connected
+                ? "Connected"
+                : connecting
+                  ? "Connecting"
+                  : "Offline"}
             </span>
-            
-            {status === 'connected' && (
-              <button
-                onClick={handleDisconnect}
-                className="bg-red-500 text-white px-4 py-2 rounded-md hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-red-500 transition-colors text-sm sm:text-base"
+          </div>
+
+          <div className="flex items-center gap-0.5 p-0.5 rounded-xl border border-border bg-surface-2/80">
+            {connected && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={toggleTerminal}
+                title={terminalOpen ? "Hide terminal" : "Open terminal"}
+                aria-label={terminalOpen ? "Hide terminal" : "Open terminal"}
+                aria-pressed={terminalOpen}
+                className={cn(
+                  "rounded-lg",
+                  terminalOpen && "bg-surface text-accent shadow-sm"
+                )}
               >
-                <span className="hidden sm:inline">Disconnect</span>
-                <span className="sm:hidden">DC</span>
-              </button>
+                <TerminalSquare className="w-4 h-4" />
+              </Button>
+            )}
+
+            <ThemeToggle className="rounded-lg" />
+
+            {connected && (
+              <>
+                <div className="w-px h-4 bg-border mx-0.5" aria-hidden />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => disconnectSSH()}
+                  title="Disconnect SSH"
+                  aria-label="Disconnect SSH"
+                  className="rounded-lg text-muted hover:text-danger hover:bg-danger-soft"
+                >
+                  <LogOut className="w-4 h-4" />
+                </Button>
+              </>
             )}
           </div>
         </div>

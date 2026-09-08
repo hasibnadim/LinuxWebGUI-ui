@@ -12,7 +12,7 @@ interface SocketContextType {
     password: string;
     privateKey: string;
   }) => void;
-  action: (action: string, params?: Record<string, string>) => void;
+  action: (action: string, params?: Record<string, unknown>) => void;
   disconnectSSH: () => void;
 }
 export const SocketContext = createContext<SocketContextType | undefined>(undefined);

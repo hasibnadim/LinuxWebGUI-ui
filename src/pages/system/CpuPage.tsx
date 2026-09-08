@@ -1,518 +1,354 @@
-import React, { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Activity,
+  Cpu,
+  Gauge,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  Server,
+  Shield,
+  Zap,
+} from "lucide-react";
 import { useSocket } from "@/hooks/useSocket";
-import { Cpu, Zap, Shield, Activity, TrendingUp, Server, HardDrive, RefreshCcw } from "lucide-react";
+import {
+  Badge,
+  Button,
+  Card,
+  CardDescription,
+  CardTitle,
+  MetricChart,
+  PageHeader,
+  PageShell,
+  UsageBar,
+} from "@/components/ui";
+import { formatMhz, usageTone } from "@/lib/format";
+import type { CpuInfo, CpuLive } from "@/types/system";
 
-interface CPUInfo {
-  [key: string]: string;
-}
+const HISTORY_LEN = 60;
 
-interface CPUSection {
-  title: string;
-  icon: React.ReactNode;
-  items: Array<{
-    label: string;
-    value: string | number;
-    unit?: string;
-    description?: string;
-  }>;
-}
+export default function CpuPage() {
+  const { socket, action } = useSocket();
+  const [info, setInfo] = useState<CpuInfo | null>(null);
+  const [live, setLive] = useState<CpuLive | null>(null);
+  const [history, setHistory] = useState<number[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [polling, setPolling] = useState(true);
+  const [showFlags, setShowFlags] = useState(false);
+  const [showVulns, setShowVulns] = useState(false);
 
-interface UtilizationData {
-  timestamp: number;
-  utilization: number;
-}
-
-const CpuPage: React.FC = () => {
-  const { action, socket } = useSocket();
-  const [cpuInfo, setCpuInfo] = useState<CPUInfo | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [expandedSection, setExpandedSection] = useState<string | null>(null);
-  const [utilizationHistory, setUtilizationHistory] = useState<UtilizationData[]>([]);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const animationFrameRef = useRef<number>(0);
-
-  useEffect(() => {
-    socket.current?.on("ssh:action:cpu", (data: CPUInfo) => {
-      setCpuInfo(data);
-      setIsLoading(false);
-      
-      // Update utilization history
-      const utilization = parseFloat(data["CPU Utilization (%)"] || "0");
-      setUtilizationHistory(prev => {
-        const newHistory = [...prev, { timestamp: Date.now(), utilization }];
-        // Keep only last 60 data points (60 seconds)
-        return newHistory.slice(-60);
-      });
-    });
-
-    return () => {
-      socket.current?.off("ssh:action:cpu");
-    };
-  }, [socket]);
-
-  useEffect(() => {
+  const refreshStatic = useCallback(() => {
+    setLoading(true);
+    setError("");
+    if (!socket.current) return;
+    socket.current.once(
+      "ssh:action:cpu",
+      (res: { success: boolean; data?: CpuInfo; error?: string }) => {
+        setLoading(false);
+        if (res.success && res.data) {
+          setInfo(res.data);
+          setLive(res.data.live);
+          setHistory((h) =>
+            [...h, res.data!.live.utilization.total].slice(-HISTORY_LEN)
+          );
+        } else {
+          setError(res.error || "Failed to load CPU info");
+        }
+      }
+    );
     action("ssh:action:cpu");
-  }, [action]);
+  }, [socket, action]);
+
+  const pollLive = useCallback(() => {
+    if (!socket.current) return;
+    socket.current.once(
+      "ssh:action:cpu:live",
+      (res: { success: boolean; data?: CpuLive; error?: string }) => {
+        if (res.success && res.data) {
+          setLive(res.data);
+          setHistory((h) =>
+            [...h, res.data!.utilization.total].slice(-HISTORY_LEN)
+          );
+        }
+      }
+    );
+    action("ssh:action:cpu:live");
+  }, [socket, action]);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      action("ssh:action:cpu");
-    }, 1000);
+    refreshStatic();
+  }, [refreshStatic]);
 
-    return () => clearInterval(interval);
-  }, [action]);
-
-  // Draw utilization graph
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!polling) return;
+    const id = setInterval(pollLive, 2000);
+    return () => clearInterval(id);
+  }, [polling, pollLive]);
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const util = live?.utilization.total ?? 0;
+  const tone = usageTone(util);
 
-    // Set actual canvas size for high-DPI displays
-    const scale = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    
-    canvas.width = rect.width * scale;
-    canvas.height = rect.height * scale;
-    
-    // Scale the context to match the device pixel ratio
-    ctx.scale(scale, scale);
-
-    const drawGraph = () => {
-      const width = rect.width;
-      const height = rect.height;
-      
-      // Clear canvas
-      ctx.clearRect(0, 0, width, height);
-      
-      // Enable antialiasing for smooth lines
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      
-      // Draw grid
-      ctx.strokeStyle = '#e5e7eb';
-      ctx.lineWidth = 1;
-      
-      // Horizontal grid lines
-      for (let i = 0; i <= 10; i++) {
-        const y = (height / 10) * i;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-      
-      // Vertical grid lines
-      for (let i = 0; i <= 12; i++) {
-        const x = (width / 12) * i;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      
-      if (utilizationHistory.length > 1) {
-        // Draw utilization line with antialiasing
-        ctx.strokeStyle = '#3b82f6';
-        ctx.lineWidth = 2;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        
-        utilizationHistory.forEach((data, index) => {
-          const x = (width / 59) * index;
-          const y = height - (data.utilization / 100) * height;
-          
-          if (index === 0) {
-            ctx.moveTo(x, y);
-          } else {
-            ctx.lineTo(x, y);
-          }
-        });
-        
-        ctx.stroke();
-        
-        // Fill area under line
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.1)';
-        ctx.beginPath();
-        ctx.moveTo(0, height);
-        
-        utilizationHistory.forEach((data, index) => {
-          const x = (width / 59) * index;
-          const y = height - (data.utilization / 100) * height;
-          ctx.lineTo(x, y);
-        });
-        
-        ctx.lineTo(width, height);
-        ctx.closePath();
-        ctx.fill();
-      }
-      
-      // Draw labels
-      ctx.fillStyle = '#6b7280';
-      ctx.font = '11px system-ui, -apple-system, sans-serif';
-      ctx.textBaseline = 'middle';
-      
-      // Y-axis labels (0%, 50%, 100%)
-      ctx.fillText('100%', 5, 12);
-      ctx.fillText('50%', 5, height / 2);
-      ctx.fillText('0%', 5, height - 8);
-
-    };
-
-    const animate = () => {
-      drawGraph();
-      animationFrameRef.current = requestAnimationFrame(animate);
-    };
-
-    animate();
-
-    return () => {
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
-    };
-  }, [utilizationHistory]);
-
-  const toggleSection = (section: string) => {
-    setExpandedSection(expandedSection === section ? null : section);
-  };
-
-  if (!cpuInfo) {
+  if (loading && !info) {
     return (
-      <div className="space-y-6">
-        <div className="text-center py-12">
-          <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-          <p className="mt-2 text-gray-600">Loading CPU information...</p>
+      <PageShell>
+        <div className="py-16 text-center text-muted">
+          <Loader2 className="w-7 h-7 animate-spin mx-auto text-accent" />
+          <p className="mt-3 text-sm">Loading processor information…</p>
         </div>
-        <button
-          onClick={() => action("ssh:action:cpu")}
-          disabled={isLoading}
-          className="bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all transform hover:scale-105 flex items-center space-x-2"
-        >
-          <svg
-            className="w-5 h-5"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M4 4v5a1 1 0 011 1h5a1 1 0 011 1v5a1 1 0 01-1-1h-5a1 1 0 00-1-1v-5a1 1 0 00-1 1z"
-            />
-          </svg>
-          {isLoading ? "Refreshing..." : "Refresh"}
-        </button>
-      </div>
+      </PageShell>
     );
   }
 
-  const cpuSections: CPUSection[] = [
-    {
-      title: "Performance Metrics",
-      icon: <TrendingUp className="w-5 h-5 text-yellow-500" />,
-      items: [
-        { label: "Base Speed (MHz)", value: cpuInfo["Base Speed (MHz)"] || "Unknown" },
-        { label: "CPU Utilization (%)", value: cpuInfo["CPU Utilization (%)"] || "Unknown", unit: "%" },
-        { label: "BogoMIPS", value: cpuInfo.BogoMIPS || "Unknown" },
-        { label: "Total Processes", value: cpuInfo["Total Processes"] || "Unknown" },
-      ]
-    },
-    {
-      title: "System Load",
-      icon: <Server className="w-5 h-5 text-orange-500" />,
-      items: [
-        { label: "Load Average (1min)", value: cpuInfo["Load Average (1min)"] || "Unknown" },
-        { label: "Load Average (5min)", value: cpuInfo["Load Average (5min)"] || "Unknown" },
-        { label: "Load Average (15min)", value: cpuInfo["Load Average (15min)"] || "Unknown" },
-        { label: "System Uptime", value: cpuInfo["System Uptime"] || "Unknown" },
-      ]
-    },
-    {
-      title: "Processor Details",
-      icon: <Cpu className="w-5 h-5 text-blue-500" />,
-      items: [
-        { label: "Vendor ID", value: cpuInfo["Vendor ID"] || "Unknown" },
-        { label: "CPU Family", value: cpuInfo["CPU family"] || "Unknown" },
-        { label: "Model", value: cpuInfo.Model || "Unknown" },
-        { label: "Stepping", value: cpuInfo.Stepping || "Unknown" },
-        { label: "Byte Order", value: cpuInfo["Byte Order"] || "Unknown" },
-      ]
-    },
-    {
-      title: "Cache Memory",
-      icon: <HardDrive className="w-5 h-5 text-purple-500" />,
-      items: [
-        {
-          label: "L1d Cache",
-          value: cpuInfo["L1d cache"] || "Unknown",
-        },
-        {
-          label: "L1i Cache",
-          value: cpuInfo["L1i cache"] || "Unknown",
-        },
-        {
-          label: "L2 Cache",
-          value: cpuInfo["L2 cache"] || "Unknown",
-        },
-        {
-          label: "L3 Cache",
-          value: cpuInfo["L3 cache"] || "Unknown",
-        },
-      ],
-    },
-    {
-      title: "Operating Modes",
-      icon: <Shield className="w-5 h-5 text-green-500" />,
-      items: [
-        { label: "Address Sizes", value: cpuInfo["Address sizes"] || "Unknown" },
-        { label: "CPU op-mode(s)", value: cpuInfo["CPU op-mode(s)"] || "Unknown" },
-        { label: "Virtualization Type", value: cpuInfo["Virtualization type"] || "Unknown" },
-        { label: "Hypervisor Vendor", value: cpuInfo["Hypervisor vendor"] || "Unknown" },
-      ]
-    },
-    {
-      title: "Security Vulnerabilities",
-      icon: <Shield className="w-5 h-5 text-red-500" />,
-      items: [
-        { label: "Gather data sampling", value: cpuInfo["Vulnerability Gather data sampling"] || "Unknown" },
-        { label: "Itlb multihit", value: cpuInfo["Vulnerability Itlb multihit"] || "Unknown" },
-        { label: "L1tf", value: cpuInfo["Vulnerability L1tf"] || "Unknown" },
-        { label: "Mds", value: cpuInfo["Vulnerability Mds"] || "Unknown" },
-        { label: "Meltdown", value: cpuInfo["Vulnerability Meltdown"] || "Unknown" },
-        { label: "Mmio stale data", value: cpuInfo["Vulnerability Mmio stale data"] || "Unknown" },
-        { label: "Retbleed", value: cpuInfo["Vulnerability Retbleed"] || "Unknown" },
-        { label: "Spec rstack overflow", value: cpuInfo["Vulnerability Spec rstack overflow"] || "Unknown" },
-        { label: "Spec store bypass", value: cpuInfo["Vulnerability Spec store bypass"] || "Unknown" },
-        { label: "Spectre v1", value: cpuInfo["Vulnerability Spectre v1"] || "Unknown" },
-        { label: "Spectre v2", value: cpuInfo["Vulnerability Spectre v2"] || "Unknown" },
-        { label: "Srbds", value: cpuInfo["Vulnerability Srbds"] || "Unknown" },
-        { label: "Tsx async abort", value: cpuInfo["Vulnerability Tsx async abort"] || "Unknown" },
-      ]
-    },
-    {
-      title: "Topology",
-      icon: <Activity className="w-5 h-5 text-orange-500" />,
-      items: [
-        { label: "NUMA Nodes", value: cpuInfo["NUMA node(s)"] || "Unknown" },
-        {
-          label: "NUMA Node 0 CPUs",
-          value: cpuInfo["NUMA node0 CPU(s)"] || "Unknown",
-        },
-        {
-          label: "On-line CPU List",
-          value: cpuInfo["On-line CPU(s) list"] || "Unknown",
-        },
-        { label: "Socket(s)", value: cpuInfo.Socket || "Unknown" },
-      ]
-    },
-  ];
-
-  const currentUtilization = parseFloat(cpuInfo["CPU Utilization (%)"] || "0");
-  const getUtilizationColor = (utilization: number) => {
-    if (utilization < 50) return "text-green-600";
-    if (utilization < 75) return "text-yellow-600";
-    return "text-red-600";
-  };
-
   return (
-    <div className="space-y-3 lg:space-y-6 p-3 lg:p-6">
-      {/* Header */}
-      <div className="flex justify-between items-center mb-2 md:mb-6 font-sans">
-        <div>
-          <h1 className="text-base lg:text-3xl font-bold text-gray-900 mb-2">
-            Processor Information
-          </h1>
-          <p className="hidden lg:block text-gray-600">
-            Detailed CPU specifications and performance metrics
-          </p>
-        </div>
-        <button
-          onClick={() => action("ssh:action:cpu")}
-          disabled={isLoading}
-          className="bg-blue-500 text-white flex item-center gap-1 px-3 py-1 rounded-lg hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all transform hover:scale-105 flex items-center space-x-2"
-        >
-          <RefreshCcw size={20} className="m-0" />
-          <span className="hidden lg:inline text-base">{isLoading ? "Refreshing..." : "Refresh"}</span>
-        </button>
-      </div>
-
-      {/* CPU Utilization Graph */}
-      <div className="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-6 shadow-lg">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center">
-            <TrendingUp className="w-8 h-8 text-blue-600 mr-3" />
-            <div>
-              <h3 className="text-base md:text-lg font-semibold text-gray-900">CPU Utilization</h3>
-              <p className="hidden lg:block text-sm text-gray-600">Real-time utilization over the last 60 seconds</p>
-            </div>
-          </div>
-          <div className="text-right">
-            <div className={`text-lg md:text-3xl font-bold ${getUtilizationColor(currentUtilization)}`}>
-              {currentUtilization.toFixed(1)}%
-            </div>
-            <div className="text-xs md:text-sm text-gray-600">Current</div>
-          </div>
-        </div>
-        <div className="bg-white rounded-lg p-4 border border-gray-200">
-          <canvas
-            ref={canvasRef}
-            width={600}
-            height={200}
-            className="w-full h-auto"
-          />
-        </div>
-      </div>
-
-      {/* CPU Overview Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-        <div className="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-6 shadow-lg">
-          <div className="flex items-center mb-4 gap-2">
-            <Cpu className="w-8 h-8 text-blue-600" />
-            <h3 className="text-lg font-semibold text-gray-900">
-              {cpuInfo["Model name"] || "Unknown"}
-            </h3>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="text-center p-3 bg-white rounded-lg border border-gray-200">
-              <div className="text-2xl font-bold text-blue-600">
-                {cpuInfo["CPU(s)"] || "-"}
-              </div>
-              <div className="text-sm text-gray-600">Logical Cores</div>
-            </div>
-            <div className="text-center p-3 bg-white rounded-lg border border-gray-200">
-              <div className="text-2xl font-bold text-green-600">
-                {cpuInfo["Core(s) per socket"] || "-"}
-              </div>
-              <div className="text-sm text-gray-600">Physical Cores</div>
-            </div>
-            <div className="text-center p-3 bg-white rounded-lg border border-gray-200">
-              <div className="text-2xl font-bold text-purple-600">
-                {cpuInfo.Architecture || "-"}
-              </div>
-              <div className="text-sm text-gray-600">Architecture</div>
-            </div>
-            <div className="text-center p-3 bg-white rounded-lg border border-gray-200">
-              <div
-                className="text-lg font-semibold text-gray-900 truncate"
-                title={cpuInfo["Model name"] || "Unknown"}
-              >
-                {cpuInfo["Base Speed (MHz)"] || "Unknown"}
-              </div>
-              <div className="text-sm text-gray-600">Base Speed (MHz)</div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-gradient-to-br from-purple-50 to-pink-50 border border-purple-200 rounded-xl p-6 shadow-lg">
-          <div className="flex items-center mb-4">
-            <Zap className="w-8 h-8 text-purple-600" />
-            <div>
-              <h3 className="text-lg font-semibold text-gray-900">
-                Performance
-              </h3>
-              <p className="text-sm text-gray-600">
-                Clock speeds and processing power
-              </p>
-            </div>
-          </div>
-          <div className="space-y-3">
-            <div className="flex justify-between items-center p-3 bg-white rounded-lg border border-gray-200">
-              <span className="text-sm text-gray-600">CPU Utilization</span>
-              <span className="font-mono font-semibold">
-                {cpuInfo["CPU Utilization (%)"] || "Unknown"}%
-              </span>
-            </div>
-            <div className="flex justify-between items-center p-3 bg-white rounded-lg border border-gray-200">
-              <span className="text-sm text-gray-600">Total Processes</span>
-              <span className="font-mono font-semibold">
-                {cpuInfo["Total Processes"] || "Unknown"}
-              </span>
-            </div>
-            <div className="flex justify-between items-center p-3 bg-white rounded-lg border border-gray-200">
-              <span className="text-sm text-gray-600">System Uptime</span>
-              <span className="font-mono font-semibold">
-                {cpuInfo["System Uptime"] || "Unknown"}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Detailed Information Sections */}
-      <div className="space-y-6">
-        {cpuSections.map((section) => (
-          <div
-            key={section.title}
-            className="bg-white rounded-xl shadow-md border border-gray-200 overflow-hidden"
-          >
-            <button
-              onClick={() => toggleSection(section.title)}
-              className="w-full flex items-center justify-between p-4 text-left hover:bg-gray-50 transition-colors border-b border-gray-200"
+    <PageShell>
+      <PageHeader
+        title="Processor"
+        description={info?.model || "CPU metrics and topology"}
+        actions={
+          <>
+            <Badge tone={polling ? "success" : "neutral"} dot>
+              {polling ? "Live" : "Paused"}
+            </Badge>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPolling((v) => !v)}
             >
-              <div className="flex items-center space-x-3">
-                {section.icon}
-                <h3 className="text-lg font-semibold text-gray-900">
-                  {section.title}
-                </h3>
-              </div>
-              <svg
-                className={`w-5 h-5 transform transition-transform ${
-                  expandedSection === section.title ? "rotate-180" : ""
-                }`}
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M19 9l-7 7-7 7"
-                />
-              </svg>
-            </button>
+              {polling ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {polling ? "Pause" : "Resume"}
+            </Button>
+            <Button size="sm" onClick={refreshStatic} disabled={loading}>
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+          </>
+        }
+      />
 
-            {expandedSection === section.title && (
-              <div className="p-4 space-y-3">
-                {section.items.map((item, index) => (
-                  <div
-                    key={index}
-                    className="flex justify-between items-center py-2 border-b border-gray-100 last:border-b-0"
-                  >
-                    <div>
-                      <span className="text-sm font-medium text-gray-600">
-                        {item.label}
-                      </span>
-                      {item.description && (
-                        <span className="text-xs text-gray-500 ml-2">
-                          ({item.description})
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-right">
-                      <span className="font-mono font-semibold text-gray-900">
-                        {item.value}
-                        {item.unit && (
-                          <span className="text-sm text-gray-500 ml-1">
-                            {item.unit}
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+      {error && (
+        <div className="text-sm text-danger bg-danger-soft rounded-lg px-3 py-2">
+          {error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Card className="p-4">
+          <CardDescription>Utilization</CardDescription>
+          <div className={`mt-1 text-2xl font-semibold text-${tone === "success" ? "success" : tone === "warning" ? "warning" : "danger"}`}>
+            <span
+              className={
+                tone === "success"
+                  ? "text-success"
+                  : tone === "warning"
+                    ? "text-warning"
+                    : "text-danger"
+              }
+            >
+              {util.toFixed(1)}%
+            </span>
           </div>
-        ))}
+          <UsageBar value={util} className="mt-3" showLabel={false} />
+        </Card>
+        <Card className="p-4">
+          <CardDescription>Frequency</CardDescription>
+          <div className="mt-1 text-2xl font-semibold text-fg">
+            {formatMhz(live?.frequencyMHz || info?.maxMHz || 0)}
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            {info?.minMHz && info?.maxMHz
+              ? `${formatMhz(info.minMHz)} – ${formatMhz(info.maxMHz)}`
+              : "Current clock"}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <CardDescription>Load average</CardDescription>
+          <div className="mt-1 text-2xl font-semibold text-fg font-mono">
+            {live?.loadAverage.one.toFixed(2) ?? "—"}
+          </div>
+          <p className="mt-2 text-xs text-muted font-mono">
+            {live
+              ? `${live.loadAverage.five.toFixed(2)} / ${live.loadAverage.fifteen.toFixed(2)}`
+              : "1 / 5 / 15 min"}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <CardDescription>Processes</CardDescription>
+          <div className="mt-1 text-2xl font-semibold text-fg">
+            {live?.processCount ?? "—"}
+          </div>
+          <p className="mt-2 text-xs text-muted">Uptime {live?.uptime || "—"}</p>
+        </Card>
       </div>
-    </div>
-  );
-};
 
-export default CpuPage;
+      <Card padding={false} className="overflow-hidden">
+        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-accent" />
+            <CardTitle>Utilization history</CardTitle>
+          </div>
+          <span className="text-xs text-muted">Last ~{HISTORY_LEN * 2}s</span>
+        </div>
+        <div className="p-4">
+          <MetricChart values={history} />
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <Card>
+          <div className="flex items-center gap-2 mb-4">
+            <Cpu className="w-4 h-4 text-accent" />
+            <CardTitle>Hardware</CardTitle>
+          </div>
+          <dl className="grid grid-cols-2 gap-3 text-sm">
+            {[
+              ["Vendor", info?.vendor],
+              ["Architecture", info?.architecture],
+              ["Sockets", info?.sockets],
+              ["Cores", info?.cores],
+              ["Threads", info?.threads],
+              ["Threads/core", info?.threadsPerCore],
+              ["Family", info?.family],
+              ["Stepping", info?.stepping],
+              ["BogoMIPS", info?.bogomips],
+              ["Virtualization", info?.virtualization || "—"],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="rounded-lg bg-surface-2 border border-border p-2.5">
+                <dt className="text-xs text-muted">{label}</dt>
+                <dd className="mt-0.5 font-medium text-fg truncate" title={String(value)}>
+                  {value ?? "—"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+
+        <Card>
+          <div className="flex items-center gap-2 mb-4">
+            <Zap className="w-4 h-4 text-accent" />
+            <CardTitle>Cache & topology</CardTitle>
+          </div>
+          <dl className="space-y-2 text-sm">
+            {[
+              ["L1d", info?.caches.l1d],
+              ["L1i", info?.caches.l1i],
+              ["L2", info?.caches.l2],
+              ["L3", info?.caches.l3],
+              ["NUMA nodes", info?.numa.nodes],
+              ["Online CPUs", info?.onlineCpus],
+              ["Op modes", info?.opModes],
+              ["Address sizes", info?.addressSizes],
+            ].map(([label, value]) => (
+              <div
+                key={String(label)}
+                className="flex items-center justify-between gap-3 py-1.5 border-b border-border last:border-0"
+              >
+                <dt className="text-muted">{label}</dt>
+                <dd className="font-mono text-fg text-right truncate max-w-[60%]">
+                  {value || "—"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+      </div>
+
+      <Card padding={false} className="overflow-hidden">
+        <div className="px-4 py-3 border-b border-border flex items-center gap-2">
+          <Gauge className="w-4 h-4 text-accent" />
+          <CardTitle>Top processes by CPU</CardTitle>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead className="bg-surface-2 text-muted text-xs">
+              <tr>
+                <th className="px-4 py-2 text-left font-medium">PID</th>
+                <th className="px-4 py-2 text-left font-medium">User</th>
+                <th className="px-4 py-2 text-left font-medium">Command</th>
+                <th className="px-4 py-2 text-right font-medium">CPU</th>
+                <th className="px-4 py-2 text-right font-medium">MEM</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(live?.topProcesses || []).map((p) => (
+                <tr key={p.pid} className="border-t border-border hover:bg-surface-2">
+                  <td className="px-4 py-2 font-mono">{p.pid}</td>
+                  <td className="px-4 py-2 text-muted">{p.user}</td>
+                  <td className="px-4 py-2 truncate max-w-[14rem]">{p.command}</td>
+                  <td className="px-4 py-2 text-right font-mono">{p.cpu.toFixed(1)}%</td>
+                  <td className="px-4 py-2 text-right font-mono text-muted">
+                    {p.mem.toFixed(1)}%
+                  </td>
+                </tr>
+              ))}
+              {!live?.topProcesses?.length && (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-muted">
+                    No process data
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <Card>
+          <button
+            type="button"
+            className="w-full flex items-center justify-between"
+            onClick={() => setShowFlags((v) => !v)}
+          >
+            <div className="flex items-center gap-2">
+              <Server className="w-4 h-4 text-accent" />
+              <CardTitle>CPU flags</CardTitle>
+              <Badge tone="neutral">{info?.flags.length || 0}</Badge>
+            </div>
+            <span className="text-xs text-muted">{showFlags ? "Hide" : "Show"}</span>
+          </button>
+          {showFlags && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {(info?.flags || []).map((f) => (
+                <span
+                  key={f}
+                  className="px-2 py-0.5 rounded-md bg-surface-2 border border-border text-[11px] font-mono text-muted"
+                >
+                  {f}
+                </span>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card>
+          <button
+            type="button"
+            className="w-full flex items-center justify-between"
+            onClick={() => setShowVulns((v) => !v)}
+          >
+            <div className="flex items-center gap-2">
+              <Shield className="w-4 h-4 text-accent" />
+              <CardTitle>Vulnerabilities</CardTitle>
+              <Badge tone="neutral">
+                {Object.keys(info?.vulnerabilities || {}).length}
+              </Badge>
+            </div>
+            <span className="text-xs text-muted">{showVulns ? "Hide" : "Show"}</span>
+          </button>
+          {showVulns && (
+            <div className="mt-3 space-y-2 max-h-64 overflow-y-auto">
+              {Object.entries(info?.vulnerabilities || {}).map(([k, v]) => (
+                <div key={k} className="text-sm border-b border-border pb-2 last:border-0">
+                  <div className="font-medium text-fg">{k}</div>
+                  <div className="text-xs text-muted mt-0.5 leading-relaxed">{v}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+    </PageShell>
+  );
+}

@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { io, Socket } from "socket.io-client";
 import { SocketContext } from "../hooks/useSocket";
- 
+
 export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -11,9 +11,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
   >(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  useEffect(() => { 
+  useEffect(() => {
     if (!socket.current) return;
-    socket.current.on("ssh:connected", () => { 
+    socket.current.on("ssh:connected", () => {
       setStatus("connected");
       setMessage(null);
     });
@@ -33,27 +33,29 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, []);
 
-  const connectSSH = (data: {
-    host: string;
-    port: number;
-    username: string;
-    password: string;
-    privateKey: string;
-  }) => {
-    setStatus("connecting");
-    setMessage(null);
-    socket.current.emit("ssh:connect", data);
-  };
+  const connectSSH = useCallback(
+    (data: {
+      host: string;
+      port: number;
+      username: string;
+      password: string;
+      privateKey: string;
+    }) => {
+      setStatus("connecting");
+      setMessage(null);
+      socket.current.emit("ssh:connect", data);
+    },
+    [],
+  );
 
-  const action = (action: string, params?: Record<string, string>) => {
-    socket.current.emit(action, params);
-    
-  };
+  const action = useCallback((actionName: string, params?: Record<string, unknown>) => {
+    socket.current.emit(actionName, params);
+  }, []);
 
-  const disconnectSSH = () => {
+  const disconnectSSH = useCallback(() => {
     socket.current.emit("ssh:disconnect");
     sessionStorage.removeItem("formData");
-  };
+  }, []);
 
   return (
     <SocketContext.Provider

@@ -1,280 +1,78 @@
 import { Link, useLocation } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ChevronRight, X } from "lucide-react";
 import { useMobileMenu } from "../../hooks/useMobileMenu";
-import {
-  LayoutDashboard,
-  Cpu,
-  MemoryStick,
-  HardDrive,
-  FolderOpen,
-  Package,
-  Database,
-  Network,
-  Hexagon,
-  Circle,
-} from "lucide-react";
+import { navigation, type NavItem } from "../../config/navigation";
+import { cn } from "../../lib/cn";
+import { Button } from "../ui";
 
-interface MenuItem {
-  path?: string;
-  icon?: React.ReactNode;
-  label: string;
-  disabled?: boolean;
-  children?: MenuItem[];
+function pathMatches(item: NavItem, pathname: string): boolean {
+  if (item.path && pathname === item.path) return true;
+  return item.children?.some((c) => pathMatches(c, pathname)) ?? false;
 }
 
-const menuItems: MenuItem[] = [
-  {
-    path: "/dashboard",
-    icon: <LayoutDashboard />,
-    label: "Dashboard",
-  },
-  {
-    label: "File Manager",
-    icon: <FolderOpen />,
-    path: "/file-manager",
-    disabled: true,
-  },
-  {
-    label: "Applications",
-    icon: <Package />,
-    children: [
-      {
-        label: "Database",
-        path: "/apps/database",
-        icon: <Database />,
-        disabled: true,
-      },
-      {
-        label: "Nginx",
-        path: "/apps/nginx",
-        icon: <Network />,
-        disabled: true,
-      },      
-      {
-        label: "Node.js",
-        path: "/apps/nodejs",
-        icon: <Hexagon />,
-        disabled: true,
-      },
-      {
-        label: "ASP.NET Core",
-        path: "/apps/dotnet",
-        icon: <Circle />,
-        disabled: true,
-      },
-    ],
-  },
-  {
-    label: "Network & Security",
-    icon: (
-      <svg
-        className="w-5 h-5"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth={2}
-          d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-        />
-      </svg>
-    ),
-    children: [
-      {
-        path: "/network",
-        icon: (
-          <svg
-            className="w-4 h-4"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"
-            />
-          </svg>
-        ),
-        label: "Network Status",
-        disabled: true,
-      },
-      {
-        path: "/firewall",
-        icon: (
-          <svg
-            className="w-4 h-4"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
-            />
-          </svg>
-        ),
-        label: "Firewall",
-        disabled: true,
-      },
-    ],
-  },
-  {
-    label: "System Info",
-    icon: <Cpu />,
-    children: [
-      {
-        path: "/cpu",
-        icon: <Cpu />,
-        label: "Processor",
-      },
-      {
-        path: "/memory",
-        icon: <MemoryStick />,
-        label: "Memory",
-      },
-      {
-        path: "/disk",
-        icon: <HardDrive />,
-        label: "Disk Space",
-      },
-    ],
-  },
-  {
-    label: "Monitoring & Logs",
-    icon: (
-      <svg
-        className="w-5 h-5"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth={2}
-          d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-        />
-      </svg>
-    ),
-    children: [
-      {
-        path: "/logs",
-        icon: (
-          <svg
-            className="w-4 h-4"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-            />
-          </svg>
-        ),
-        label: "System Logs",
-        disabled: true,
-      },
-      {
-        path: "/performance",
-        icon: (
-          <svg
-            className="w-4 h-4"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
-            />
-          </svg>
-        ),
-        label: "Performance Metrics",
-        disabled: true,
-      },
-    ],
-  },
-];
 const Sidebar = () => {
   const location = useLocation();
   const { isMobileMenuOpen, closeMobileMenu } = useMobileMenu();
-  const [expandedMenus, setExpandedMenus] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-  const toggleMenu = (menuLabel: string) => {
-    const newExpanded = new Set(expandedMenus);
-    if (newExpanded.has(menuLabel)) {
-      newExpanded.delete(menuLabel);
-    } else {
-      newExpanded.add(menuLabel);
+  useEffect(() => {
+    const next = new Set<string>();
+    for (const item of navigation) {
+      if (item.children && pathMatches(item, location.pathname)) {
+        next.add(item.label);
+      }
     }
-    setExpandedMenus(newExpanded);
+    setExpanded((prev) => {
+      const merged = new Set(prev);
+      next.forEach((l) => merged.add(l));
+      return merged;
+    });
+  }, [location.pathname]);
+
+  const toggle = (label: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(label)) next.delete(label);
+      else next.add(label);
+      return next;
+    });
   };
 
-  const isMenuExpanded = (menuLabel: string) => expandedMenus.has(menuLabel);
-
-  const isItemActive = (item: MenuItem): boolean => {
-    if (item.path) {
-      return location.pathname === item.path;
-    }
-    if (item.children) {
-      return item.children.some(
-        (child) => child.path && location.pathname === child.path,
-      );
-    }
-    return false;
-  };
-
-  const renderMenuItem = (item: MenuItem, level: number = 0) => {
-    const isActive = isItemActive(item);
-    const hasChildren = item.children && item.children.length > 0;
-    const isExpanded = isMenuExpanded(item.label);
+  const renderItem = (item: NavItem, depth = 0) => {
+    const Icon = item.icon;
+    const active = item.path ? location.pathname === item.path : false;
+    const hasChildren = Boolean(item.children?.length);
+    const isOpen = expanded.has(item.label);
+    const groupActive = hasChildren && pathMatches(item, location.pathname);
 
     if (hasChildren) {
       return (
-        <div key={item.label} className="space-y-1">
+        <div key={item.label} className="space-y-0.5">
           <button
-            onClick={() => toggleMenu(item.label)}
-            className={`w-full flex items-center justify-between p-2 rounded-lg transition-colors ${
-              isActive
-                ? "bg-blue-100 text-blue-700"
-                : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
-            }`}
+            type="button"
+            onClick={() => toggle(item.label)}
+            className={cn(
+              "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-sm transition-colors",
+              groupActive
+                ? "text-fg bg-surface-2"
+                : "text-muted hover:text-fg hover:bg-surface-2"
+            )}
           >
-            <div className="flex items-center space-x-3">
-              {item.icon}
-              <span className="font-medium text-sm">{item.label}</span>
-            </div>
-            <svg
-              className={`w-4 h-4 transform transition-transform ${
-                isExpanded ? "rotate-90" : ""
-              }`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M9 5l7 7-7 7"
-              />
-            </svg>
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="font-medium truncate">{item.label}</span>
+            </span>
+            <ChevronRight
+              className={cn(
+                "w-3.5 h-3.5 shrink-0 transition-transform",
+                isOpen && "rotate-90"
+              )}
+            />
           </button>
-
-          {isExpanded && item.children && (
-            <div className="ml-4 space-y-1">
-              {item.children.map((child) => renderMenuItem(child, level + 1))}
+          {isOpen && item.children && (
+            <div className="ml-2 pl-2 border-l border-border space-y-0.5">
+              {item.children.map((child) => renderItem(child, depth + 1))}
             </div>
           )}
         </div>
@@ -282,77 +80,72 @@ const Sidebar = () => {
     }
 
     return (
-      <li key={item.path || item.label}>
-        <Link
-          to={item.path || "#"}
-          className={`flex items-center space-x-3 px-2 py-2 rounded-lg transition-colors ${
-            item.disabled
-              ? "text-gray-400 cursor-not-allowed"
-              : isActive
-                ? "bg-blue-100 text-blue-700"
-                : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
-          }`}
-          style={{ paddingLeft: `${level * 12 + 12}px` }}
-          onClick={(e) => {
-            if (item.disabled) {
-              e.preventDefault();
-            } else {
-              closeMobileMenu();
-            }
-          }}
-        >
-          {item.icon}
-          <span className="font-medium text-sm">{item.label}</span>
-        </Link>
-      </li>
+      <Link
+        key={item.path || item.label}
+        to={item.disabled ? "#" : item.path || "#"}
+        onClick={(e) => {
+          if (item.disabled) e.preventDefault();
+          else closeMobileMenu();
+        }}
+        className={cn(
+          "flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm transition-colors",
+          item.disabled && "opacity-40 cursor-not-allowed",
+          !item.disabled && active && "bg-accent-soft text-accent font-semibold",
+          !item.disabled &&
+            !active &&
+            "text-muted hover:text-fg hover:bg-surface-2",
+          depth > 0 && "py-1.5"
+        )}
+        style={depth > 0 ? { paddingLeft: "0.625rem" } : undefined}
+      >
+        <Icon className="w-4 h-4 shrink-0" />
+        <span className="truncate">{item.label}</span>
+      </Link>
     );
   };
 
   return (
     <>
-      {/* Mobile overlay */}
       {isMobileMenuOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-50 bg-black bg-opacity-50"
+          className="lg:hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px]"
           onClick={closeMobileMenu}
         />
       )}
 
-      {/* Sidebar */}
       <aside
-        className={`fixed lg:sticky inset-y-0 left-0 z-50 w-64 bg-gray-50 border-r border-gray-200 transform transition-transform duration-300 ease-in-out\
-        ${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}\
-        ${isMobileMenuOpen ? "top-16" : "top-0"}
-      `}
+        className={cn(
+          "fixed lg:sticky inset-y-0 left-0 z-50 w-56 bg-surface border-r border-border",
+          "transform transition-transform duration-200 ease-out",
+          "lg:translate-x-0 lg:top-0 lg:h-[calc(100vh-3rem)]",
+          isMobileMenuOpen
+            ? "translate-x-0 top-12 h-[calc(100vh-3rem)]"
+            : "-translate-x-full"
+        )}
       >
-        <nav className="p-2 h-full overflow-y-auto">
-          {/* Mobile close button */}
-          <div className="lg:hidden mb-4">
-            <button
+        <div className="h-full flex flex-col">
+          <div className="lg:hidden flex items-center justify-between px-3 py-2 border-b border-border">
+            <span className="text-sm font-medium text-fg">Navigation</span>
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={closeMobileMenu}
-              className="flex items-center space-x-2 text-gray-600 hover:text-gray-900"
+              aria-label="Close menu"
             >
-              <svg
-                className="w-5 h-5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-              <span className="font-medium">Close</span>
-            </button>
+              <X className="w-4 h-4" />
+            </Button>
           </div>
 
-          <ul className="space-y-2 h-[calc(100vh-136px)] lg:h-[calc(100vh-81px)] overflow-y-auto">
-            {menuItems.map((item) => renderMenuItem(item))}
-          </ul>
-        </nav>
+          <nav className="flex-1 overflow-y-auto p-2 space-y-1">
+            {navigation.map((item) => renderItem(item))}
+          </nav>
+
+          <div className="p-3 border-t border-border">
+            <p className="text-[11px] text-muted leading-relaxed">
+              Manage remote Linux hosts over a live SSH session.
+            </p>
+          </div>
+        </div>
       </aside>
     </>
   );
